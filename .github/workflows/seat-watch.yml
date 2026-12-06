@@ -1,0 +1,43 @@
+name: NEU seat watch
+
+on:
+  schedule:
+    # Every 5 minutes is GitHub's floor for cron, and the scheduler runs late
+    # under load, so expect checks roughly every 5-15 minutes.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# Never let a slow run overlap the next scheduled one.
+concurrency:
+  group: seat-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # "Seat opened" alerts only fire on a change, so the previous run's
+      # counts have to survive. Each run writes a new cache entry and the
+      # next one restores the most recent via the key prefix.
+      - name: Restore previous seat state
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: seat-state-${{ github.run_id }}
+          restore-keys: seat-state-
+
+      - name: Check seats
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NEU_STATE_FILE: state.json
+        run: python3 neu_seat_watch.py --once
+
+      - name: Save seat state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: seat-state-${{ github.run_id }}
