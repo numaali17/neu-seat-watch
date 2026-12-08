@@ -6,6 +6,11 @@ on:
     # under load, so expect checks roughly every 5-15 minutes.
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      test_notify:
+        description: "Also send a test push, to prove NTFY_TOPIC is set correctly"
+        type: boolean
+        default: false
 
 # Never let a slow run overlap the next scheduled one.
 concurrency:
@@ -28,6 +33,23 @@ jobs:
           path: state.json
           key: seat-state-${{ github.run_id }}
           restore-keys: seat-state-
+
+      # Fails the run loudly rather than quietly pushing to the wrong topic.
+      - name: Verify NTFY_TOPIC secret is set
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then
+            echo "::error::NTFY_TOPIC secret is not set - alerts would go nowhere."
+            exit 1
+          fi
+          echo "NTFY_TOPIC is set (${#NTFY_TOPIC} chars)."
+
+      - name: Send test push
+        if: inputs.test_notify
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 neu_seat_watch.py --test-notify
 
       - name: Check seats
         env:
